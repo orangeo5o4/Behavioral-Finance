@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>被动交易策略 · 回测 + 前瞻预测</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb;
+    --accent:#2563eb; --fact:#047857; --pred:#b45309; --warn:#b91c1c; --soft:#f3f4f6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+  header{background:#0f172a;color:#e5e7eb;padding:14px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+  header h1{margin:0;font-size:18px;font-weight:600}
+  .status{font-size:12px;color:#94a3b8}
+  .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;margin-left:6px}
+  .badge.fact{background:#d1fae5;color:var(--fact)}
+  .badge.pred{background:#fef3c7;color:var(--pred)}
+  .badge.warn{background:#fee2e2;color:var(--warn)}
+  main{max-width:1280px;margin:0 auto;padding:16px 24px 60px}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:16px}
+  .panel h2{margin:0 0 10px;font-size:15px;border-bottom:1px solid var(--line);padding-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+  .inputs{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+  .field{display:flex;flex-direction:column;gap:3px}
+  .field label{font-size:12px;color:var(--muted)}
+  input,select,textarea{border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-size:13px;font-family:inherit;background:#fff}
+  input[type=checkbox]{margin-right:5px}
+  textarea{min-width:260px;min-height:38px;resize:vertical}
+  button{background:var(--accent);color:#fff;border:none;border-radius:5px;padding:8px 18px;font-size:13px;cursor:pointer}
+  button:hover{filter:brightness(1.08)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .assumption{background:#eff6ff;border-left:3px solid var(--accent);padding:8px 12px;border-radius:4px;font-size:12px;color:#1e3a8a;margin-bottom:12px}
+  .warn-note{background:#fffbeb;border-left:3px solid var(--pred);padding:8px 12px;border-radius:4px;font-size:12px;color:#92400e;margin-bottom:12px}
+  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+  .mcard{background:var(--soft);border-radius:6px;padding:10px 12px}
+  .mcard .k{font-size:11px;color:var(--muted)}
+  .mcard .v{font-size:17px;font-weight:600;margin-top:3px}
+  .mcard .v.pos{color:var(--fact)} .mcard .v.neg{color:var(--warn)}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+  th,td{border:1px solid var(--line);padding:5px 8px;text-align:left}
+  th{background:var(--soft);font-weight:600}
+  tr.row-pred{background:#fffbeb}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:860px){.grid2{grid-template-columns:1fr}}
+  .cards4{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .fcard{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+  .fcard h3{margin:0 0 8px;font-size:14px}
+  .fcard .meta{font-size:11px;color:var(--muted);margin-bottom:8px}
+  .fcard ul{margin:0;padding-left:18px}
+  .fcard li{margin-bottom:4px;font-size:12px;line-height:1.5}
+  .empty{color:var(--muted);font-size:12px;font-style:italic}
+  .stock{display:inline-block;background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:1px 7px;margin:2px;font-size:11px}
+  .stock .nm{color:var(--muted)}
+  details{margin-top:10px;font-size:11px;color:var(--muted)}
+  details summary{cursor:pointer}
+  svg text{font-size:10px;fill:var(--muted)}
+  .legend{font-size:11px;color:var(--muted);margin-top:4px}
+  .loading{padding:20px;text-align:center;color:var(--muted)}
+  .tag-approx{background:#fef3c7;color:var(--pred);padding:1px 5px;border-radius:3px;font-size:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>被动交易策略 · 回测 + 前瞻预测系统</h1>
+  <div class="status" id="statusBar">加载中…</div>
+</header>
+<main>
+  <!-- 输入区 -->
+  <div class="panel">
+    <div class="inputs">
+      <div class="field"><label>指数板块</label>
+        <select id="idxSel"></select></div>
+      <div class="field"><label>交易日期（回测截止 / 前瞻基准日）</label>
+        <input type="date" id="dateInput"></div>
+      <div class="field"><label>单边成本</label>
+        <input type="number" id="costInput" step="0.0001" value="0.00075" style="width:90px"></div>
+      <div class="field" style="justify-content:flex-end">
+        <label style="visibility:hidden">x</label>
+        <label><input type="checkbox" id="cmpBox" checked> 基准对比</label>
+      </div>
+      <div class="field" style="justify-content:flex-end">
+        <label style="visibility:hidden">x</label>
+        <label><input type="checkbox" id="ignoreBox" checked> 忽略涨跌停/流动性</label>
+      </div>
+      <div class="field"><label>持仓代码（前瞻规避用，逗号分隔）</label>
+        <textarea id="holdingsInput" placeholder="如 600519,000001,300750"></textarea></div>
+      <div class="field"><label>前瞻窗口（天）</label>
+        <input type="number" id="horizonInput" value="30" min="1" max="365" style="width:70px"></div>
+      <button id="queryBtn">查询</button>
+    </div>
+  </div>
+
+  <div id="loading" class="loading" style="display:none">计算中…（首次加载行情较慢，请稍候）</div>
+
+  <!-- 回测区 -->
+  <div class="panel" id="btPanel" style="display:none">
+    <h2>① 历史回测：公告驱动的指数调入事件多头 <span id="btRange" class="status"></span></h2>
+    <div id="btAssumption"></div>
+    <div class="metrics" id="btMetrics"></div>
+    <div class="grid2">
+      <div><h3 style="font-size:13px;margin:4px 0">净值曲线</h3>
+        <svg id="navChart" width="100%" height="240" viewBox="0 0 600 240" preserveAspectRatio="none"></svg>
+        <div class="legend" id="navLegend"></div></div>
+      <div><h3 style="font-size:13px;margin:4px 0">年度收益</h3>
+        <svg id="yearChart" width="100%" height="240" viewBox="0 0 600 240" preserveAspectRatio="none"></svg></div>
+    </div>
+    <h3 style="font-size:13px;margin:12px 0 4px">每事件收益</h3>
+    <div style="overflow-x:auto"><table id="eventTable"></table></div>
+    <details><summary>失效条件与缓解</summary><div id="btFails"></div></details>
+  </div>
+
+  <!-- 前瞻区 -->
+  <div class="cards4" id="fcCards" style="display:none">
+    <div class="fcard">
+      <h3>② 已公告未来调样 <span class="badge fact">事实</span></h3>
+      <div class="meta" id="rbMeta"></div>
+      <div id="rbBody"></div>
+    </div>
+    <div class="fcard">
+      <h3>③ 解禁压力前瞻排名 <span class="badge fact">事实</span></h3>
+      <div class="meta" id="lkMeta"></div>
+      <div id="lkBody"></div>
+    </div>
+    <div class="fcard">
+      <h3>④ 事件日历（±窗口）</h3>
+      <div class="meta" id="calMeta"></div>
+      <div id="calBody"></div>
+    </div>
+    <div class="fcard">
+      <h3>⑤ 持仓规避建议</h3>
+      <div class="meta" id="avMeta"></div>
+      <div id="avBody"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmtPct = x => (x===null||x===undefined||isNaN(x))?'-':(x*100).toFixed(2)+'%';
+const fmtNum = x => (x===null||x===undefined||isNaN(x))?'-':Number(x).toFixed(2);
+const isPred = r => !(r.source==='verified' && r.confidence===1);
+
+let LAST_DATE = '';
+
+async function init(){
+  try{
+    const s = await fetch('/api/status').then(r=>r.json());
+    LAST_DATE = s.last_trading_date;
+    $('dateInput').value = LAST_DATE;
+    $('dateInput').max = LAST_DATE;
+    const sel = $('idxSel');
+    s.indexes.forEach(it=>{
+      const o=document.createElement('option'); o.value=it.key; o.textContent=it.label+'（'+it.alias.join('/')+'）';
+      sel.appendChild(o);
+    });
+    const fb = s.using_fallback?'<span class="badge warn">开发替身缓存</span>':'';
+    $('statusBar').innerHTML = `数据根：${s.data_root} ${fb} · 行情末日：${s.last_trading_date}`;
+  }catch(e){ $('statusBar').textContent='状态获取失败：'+e; }
+}
+
+function drawNav(svg, nav, bench){
+  svg.innerHTML='';
+  const W=600,H=240,pad={l:40,r:12,t:12,b:24};
+  const pts = nav.map(p=>p.value);
+  const all = bench? pts.concat(bench.map(p=>p.value)) : pts;
+  let mn=Math.min(...all), mx=Math.max(...all);
+  if(mn===mx){mn-=0.01;mx+=0.01;}
+  const iw=W-pad.l-pad.r, ih=H-pad.t-pad.b;
+  const sx = i=>pad.l + i*(iw/(nav.length-1||1));
+  const sy = v=>pad.t + ih*(1-(v-mn)/(mx-mn));
+  // grid
+  for(let i=0;i<=4;i++){
+    const y=pad.t+ih*i/4; const v=mx-(mx-mn)*i/4;
+    svg.innerHTML+=`<line x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}" stroke="#eee"/>`;
+    svg.innerHTML+=`<text x="${pad.l-4}" y="${y+3}" text-anchor="end">${v.toFixed(2)}</text>`;
+  }
+  const line=(arr,color)=>{
+    let d=''; arr.forEach((p,i)=>{ d+=(i?'L':'M')+sx(i).toFixed(1)+','+sy(p.value).toFixed(1)+' '; });
+    svg.innerHTML+=`<path d="${d}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+  };
+  line(nav,'#2563eb');
+  if(bench){ const bp=bench.map(p=>({value:p.value})); /*need dates aligned to nav indices*/
+    // bench may be shorter/longer; align by index
+    const bv=bench.map(p=>p.value);
+    const bline=[]; for(let i=0;i<nav.length;i++){ bline.push({value: bv[i]??bv[bv.length-1]??1}); }
+    line(bline,'#9ca3af');
+  }
+  const n=nav.length;
+  for(let i=0;i<=3;i++){
+    const idx=Math.round(i*(n-1)/3); if(nav[idx]){
+      svg.innerHTML+=`<text x="${sx(idx)}" y="${H-6}" text-anchor="middle">${nav[idx].date.slice(0,7)}</text>`;
+    }
+  }
+}
+
+function drawYearly(svg, data){
+  svg.innerHTML='';
+  if(!data||!data.length){svg.innerHTML='<text x="300" y="120" text-anchor="middle" fill="#999">无年度数据</text>';return;}
+  const W=600,H=240,pad={l:40,r:12,t:12,b:24};
+  const vals=data.map(d=>d.return_);
+  const mn=Math.min(0,...vals), mx=Math.max(0,...vals);
+  const iw=W-pad.l-pad.r, ih=H-pad.t-pad.b;
+  const zero = pad.t + ih*(1-(0-mn)/(mx-mn||1));
+  svg.innerHTML+=`<line x1="${pad.l}" y1="${zero}" x2="${W-pad.r}" y2="${zero}" stroke="#999"/>`;
+  const bw=iw/data.length*0.6, gap=iw/data.length*0.4;
+  data.forEach((d,i)=>{
+    const x=pad.l+i*(bw+gap)+gap/2;
+    const y=d.return_>=0? pad.t+ih*(1-(d.return_-mn)/(mx-mn||1)) : zero;
+    const h=Math.abs(zero-y);
+    const c=d.return_>=0?'#047857':'#b91c1c';
+    svg.innerHTML+=`<rect x="${x}" y="${y}" width="${bw}" height="${Math.max(h,1)}" fill="${c}"/>`;
+    svg.innerHTML+=`<text x="${x+bw/2}" y="${zero+(d.return_>=0?-6:14)}" text-anchor="middle" fill="${c}">${(d.return_*100).toFixed(1)}%</text>`;
+    svg.innerHTML+=`<text x="${x+bw/2}" y="${H-6}" text-anchor="middle">${d.year}</text>`;
+  });
+}
+
+function renderMetrics(m, bm){
+  const rows=[
+    ['累计收益',fmtPct(m.total_return)],
+    ['年化收益',fmtPct(m.ann_return)],
+    ['年化波动',fmtPct(m.ann_vol)],
+    ['夏普',fmtNum(m.sharpe)],
+    ['最大回撤',fmtPct(m.max_drawdown)],
+    ['卡玛',fmtNum(m.calmar)],
+    ['信息比率',fmtNum(m.information_ratio)],
+    ['胜率(日)',fmtPct(m.win_rate_daily)],
+  ];
+  let html='';
+  rows.forEach(([k,v])=>{
+    let cls='';
+    if(k.includes('收益')||k.includes('夏普')||k.includes('卡玛')||k.includes('信息比率')||k.includes('胜率')){
+      const num=parseFloat(v); cls=(num>0?'pos':(num<0?'neg':''));
+    }
+    if(k==='最大回撤'||k==='年化波动'){ const num=parseFloat(v); cls=(num<0?'neg':''); }
+    html+=`<div class="mcard"><div class="k">${k}</div><div class="v ${cls}">${v}</div></div>`;
+  });
+  if(bm){
+    html+=`<div class="mcard"><div class="k">基准累计</div><div class="v">${fmtPct(bm.total_return)}</div></div>`;
+    html+=`<div class="mcard"><div class="k">基准年化</div><div class="v">${fmtPct(bm.ann_return)}</div></div>`;
+    html+=`<div class="mcard"><div class="k">基准回撤</div><div class="v neg">${fmtPct(bm.max_drawdown)}</div></div>`;
+  }
+  $('btMetrics').innerHTML=html;
+}
+
+function renderEvents(events){
+  let h='<tr><th>生效日</th><th>入场日</th><th>出场日</th><th>公告日</th><th>调入股数</th><th>可成交</th><th>事件收益</th><th>来源</th></tr>';
+  events.forEach(e=>{
+    const pred = e.source!=='verified';
+    const cls = pred?'row-pred':'';
+    const ann = e.announcement? e.announcement+(e.announcement_approx?' <span class="tag-approx">近似</span>':'') : '-';
+    const src = pred?`<span class="badge pred">${e.source}</span>`:`<span class="badge fact">verified</span>`;
+    const ret = e.event_return===null?'-':(e.event_return*100).toFixed(2)+'%';
+    h+=`<tr class="${cls}"><td>${e.effective}</td><td>${e.entry_date}</td><td>${e.exit_date||'-'}</td><td>${ann}</td><td>${e.n_adds}</td><td>${e.n_tradable}</td><td>${ret}</td><td>${src}</td></tr>`;
+  });
+  $('eventTable').innerHTML=h;
+}
+
+function renderFails(el, list){
+  el.innerHTML = '<ul>'+list.map(f=>`<li><b>${f.condition}</b> → ${f.mitigation}</li>`).join('')+'</ul>';
+}
+
+function stockChips(codes, names){
+  const map={}; (names||[]).forEach(n=>{ if(n) map[n.code]=n.name; });
+  return codes.map(c=>`<span class="stock">${c}${map[c]?` <span class="nm">${map[c]}</span>`:''}</span>`).join('');
+}
+
+async function query(){
+  const idx=$('idxSel').value, date=$('dateInput').value||null;
+  const cost=parseFloat($('costInput').value), cmp=$('cmpBox').checked, ign=$('ignoreBox').checked;
+  const holdings=$('holdingsInput').value.split(/[,，\s]+/).map(s=>s.trim()).filter(Boolean);
+  const horizon=parseInt($('horizonInput').value)||30;
+  $('loading').style.display='block'; $('btPanel').style.display='none'; $('fcCards').style.display='none';
+  try{
+    const bt = fetch('/api/backtest',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({index:idx,date,cost_oneway:cost,ignore_limit_up:ign,show_comparison:cmp})}).then(r=>r.json());
+    const rb = fetch('/api/forecast/rebalance',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({index:idx,date})}).then(r=>r.json());
+    const lk = fetch('/api/forecast/lockup',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({index:idx,date,horizon_days:horizon,top_n:15})}).then(r=>r.json());
+    const cal = fetch('/api/forecast/calendar',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({index:idx,date,window_days:horizon})}).then(r=>r.json());
+    const av = fetch('/api/forecast/avoid',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({index:idx,date,holdings,horizon_days:horizon})}).then(r=>r.json());
+    const [b,r,l,c,a] = await Promise.all([bt,rb,lk,cal,av]);
+    renderBacktest(b); renderForecast(r,l,c,a);
+  }catch(e){ alert('查询失败：'+e); }
+  finally{ $('loading').style.display='none'; }
+}
+
+function renderBacktest(b){
+  if(b.detail){ alert('回测失败：'+b.detail); return; }
+  $('btPanel').style.display='block';
+  $('btRange').textContent=`${b.index_label} · ${b.start} ~ ${b.end}`;
+  let ahtml=`<div class="assumption">${b.assumptions}</div>`;
+  if(b.using_fallback) ahtml+=`<div class="warn-note">当前使用旧缓存（roe_factor）作开发替身；沪深300 历史调样已覆盖，其它指数需构建 iFinD 数据后才有事件。收益为理论上限口径。</div>`;
+  const approx = b.events.some(e=>e.announcement_approx);
+  if(approx) ahtml+=`<div class="warn-note">部分事件公告日为近似（生效日前 10 个交易日），已在表中标注；iFinD 真实公告日就绪后自动替换。</div>`;
+  $('btAssumption').innerHTML=ahtml;
+  renderMetrics(b.metrics,b.benchmark_metrics);
+  drawNav($('navChart'),b.nav,b.benchmark_nav);
+  $('navLegend').innerHTML = b.benchmark_nav
+    ? '<span style="color:#2563eb">━</span> 策略事件多头 &nbsp; <span style="color:#9ca3af">━</span> 基准'
+    : '<span style="color:#2563eb">━</span> 策略事件多头';
+  drawYearly($('yearChart'),b.yearly);
+  renderEvents(b.events);
+  renderFails($('btFails'),b.failure_modes);
+}
+
+function renderForecast(r,l,c,a){
+  $('fcCards').style.display='grid';
+  // 调样
+  $('rbMeta').textContent=`基准日 ${r.as_of}`;
+  if(r.events&&r.events.length){
+    $('rbBody').innerHTML = r.events.map(e=>{
+      const pred = e.source!=='verified' || e.announcement_approx;
+      const cls = pred?'warn-note':'';
+      const tag = pred?`<span class="badge pred">${e.source}·置信${(e.confidence*100).toFixed(0)}%</span>`:`<span class="badge fact">verified</span>`;
+      return `<div class="${cls}" style="margin-bottom:8px">
+        <div>${tag} ${e.index} 公告 ${e.announcement}${e.announcement_approx?'（近似）':''} → 生效 ${e.effective}</div>
+        <div style="margin:5px 0;padding:5px 8px;background:#eff6ff;border-radius:4px">
+          <b>买入日</b> ${e.entry_date} 收盘 &nbsp;→&nbsp; <b>卖出日</b> ${e.exit_date} 收盘
+        </div>
+        <div style="margin:4px 0"><b>买入</b>：${stockChips(e.adds.map(s=>s.code),e.adds)}</div>
+        <div><b>卖出(调出)</b>：${stockChips(e.rems.map(s=>s.code),e.rems)||'无'}</div>
+        <div style="color:#1e3a8a;margin-top:3px">▶ ${e.action}</div></div>`;
+    }).join('');
+  } else { $('rbBody').innerHTML=`<div class="empty">${r.none_message||'暂无已公告的未来调样'}</div>`; }
+
+  // 解禁
+  $('lkMeta').textContent=`基准日 ${l.as_of} · 未来 ${l.horizon_days} 天 · 成分股`;
+  if(l.stocks&&l.stocks.length){
+    $('lkBody').innerHTML='<table><tr><th>代码</th><th>名称</th><th>解禁日</th><th>距今天数</th><th>比例</th><th>压力</th><th>类型</th></tr>'
+      +l.stocks.map(s=>`<tr><td>${s.code}</td><td>${s.name||'-'}</td><td>${s.lock_date}</td><td>${s.days_to}</td><td>${(s.ratio*100).toFixed(1)}%</td><td>${s.pressure.toFixed(3)}</td><td>${s.type}</td></tr>`).join('')+'</table>';
+  } else $('lkBody').innerHTML='<div class="empty">窗口内无成分股解禁</div>';
+
+  // 日历
+  $('calMeta').textContent=`基准日 ${c.as_of} · ±${c.window_days} 天 · 共 ${c.events.length} 条`;
+  if(c.events&&c.events.length){
+    $('calBody').innerHTML='<ul>'+c.events.map(e=>{
+      const tag = (e.source==='verified'&&e.confidence===1)?`<span class="badge fact">事实</span>`:`<span class="badge pred">${e.source}</span>`;
+      const nm = e.name?` ${e.name}(${e.code})`:(e.code&&e.code!=='-'?` ${e.code}`:'');
+      return `<li>${e.date} ${tag} <b>${e.type}</b>${nm} — ${e.detail}</li>`;
+    }).join('')+'</ul>';
+  } else $('calBody').innerHTML='<div class="empty">窗口内无事件</div>';
+
+  // 规避
+  $('avMeta').textContent=`基准日 ${a.as_of} · 前瞻 ${a.horizon_days} 天`;
+  if(a.advice&&a.advice.length){
+    $('avBody').innerHTML='<ul>'+a.advice.map(x=>{
+      const tag = (x.source==='verified'&&x.confidence===1)?`<span class="badge fact">事实</span>`:`<span class="badge pred">${x.source}</span>`;
+      return `<li>${x.code} ${x.name||''} ${tag} ${x.reason}<br><span style="color:var(--muted)">规避期 ${x.avoid_from} ~ ${x.avoid_until}</span></li>`;
+    }).join('')+'</ul>';
+  } else $('avBody').innerHTML='<div class="empty">持仓在窗口内无需规避（无高压力解禁 / 未涉调样）</div>';
+}
+
+document.addEventListener('DOMContentLoaded',()=>{ init().then(()=>{ $('queryBtn').addEventListener('click',query); query(); }); });
+</script>
+</body>
+</html>
